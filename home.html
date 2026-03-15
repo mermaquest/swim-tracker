@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swim Tracker - Home</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-blue-100 min-h-screen">
+    <div class="container mx-auto p-8">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-6xl font-bold text-blue-600 mb-4">🏊 Swim Tracker</h1>
+            <p class="text-xl text-gray-600 mb-8">Meredith Ma</p>
+        </div>
+
+        <!-- Search Section -->
+        <div class="bg-white rounded-lg shadow-xl p-8 mb-12 max-w-2xl mx-auto">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4 text-center">Get Started by Searching for a Swimmer:</h2>
+            <input 
+                type="text" 
+                id="swimmerSearch" 
+                placeholder="Type swimmer name or team..."
+                class="border-2 border-blue-300 rounded-lg p-4 w-full text-lg focus:outline-none focus:border-blue-500 mb-2"
+            />
+            <div id="searchResults" class="max-h-80 overflow-y-auto border border-gray-200 rounded-lg hidden mt-2">
+                <!-- Search results will appear here -->
+            </div>
+            <p class="text-sm text-gray-500 mt-2 text-center">Start typing to see results</p>
+        </div>
+
+        <!-- Features Section -->
+        <div class="bg-white rounded-lg shadow-lg p-8 mb-8">
+            <h2 class="text-3xl font-bold text-gray-800 mb-6 text-center">Quick Links</h2>
+            <div class="flex flex-wrap justify-center gap-4 mb-8">
+                <a href="standards.html" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-semibold transition shadow-md">
+                    📊 View Time Standards
+                </a>
+                <a href="index.html" class="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg font-semibold transition shadow-md">
+                    🏊 Swimmer Profiles
+                </a>
+            </div>
+
+            <h3 class="text-2xl font-bold text-gray-800 mb-6 text-center">What You Can Do</h3>
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="flex items-start space-x-3">
+                    <div class="text-green-500 text-2xl">✓</div>
+                    <div>
+                        <h3 class="font-semibold text-lg mb-1">Track Best Times</h3>
+                        <p class="text-gray-600">View personal bests for every event across SCY, LCM, and SCM courses.</p>
+                    </div>
+                </div>
+                <div class="flex items-start space-x-3">
+                    <div class="text-green-500 text-2xl">✓</div>
+                    <div>
+                        <h3 class="font-semibold text-lg mb-1">Compare to Standards</h3>
+                        <p class="text-gray-600">See how close you are to making qualifying times for major meets.</p>
+                    </div>
+                </div>
+                <div class="flex items-start space-x-3">
+                    <div class="text-green-500 text-2xl">✓</div>
+                    <div>
+                        <h3 class="font-semibold text-lg mb-1">Visualize Progress</h3>
+                        <p class="text-gray-600">Interactive charts show your improvement trends over time.</p>
+                    </div>
+                </div>
+                <div class="flex items-start space-x-3">
+                    <div class="text-green-500 text-2xl">✓</div>
+                    <div>
+                        <h3 class="font-semibold text-lg mb-1">Age Adjustment</h3>
+                        <p class="text-gray-600">Project how your times compare at different age groups.</p>
+                    </div>
+                </div>
+                <div class="flex items-start space-x-3">
+                    <div class="text-green-500 text-2xl">✓</div>
+                    <div>
+                        <h3 class="font-semibold text-lg mb-1">Meet History</h3>
+                        <p class="text-gray-600">View all times from past meets with dates and placements.</p>
+                    </div>
+                </div>
+                <div class="flex items-start space-x-3">
+                    <div class="text-green-500 text-2xl">✓</div>
+                    <div>
+                        <h3 class="font-semibold text-lg mb-1">Search & Filter</h3>
+                        <p class="text-gray-600">Quickly find swimmers by name or team with instant search.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- Footer -->
+        <div class="text-center mt-12 text-gray-500">
+            <p>Help i dont know what to write here</p>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000';
+        let allSwimmers = [];
+        // Format name from "Last, First" to "First Last"
+        function formatName(name) {
+            if (name.includes(',')) {
+                const parts = name.split(',').map(part => part.trim());
+                return `${parts[1]} ${parts[0]}`;
+            }
+            return name;
+        }
+
+        // Load swimmers on page load
+        async function loadSwimmers() {
+            try {
+                const response = await fetch(`${API_BASE}/swimmers`);
+                allSwimmers = await response.json();
+                console.log(`Loaded ${allSwimmers.length} swimmers`);
+            } catch (error) {
+                console.error('Error loading swimmers:', error);
+            }
+        }
+
+        // Search functionality
+        const searchInput = document.getElementById('swimmerSearch');
+        const resultsDiv = document.getElementById('searchResults');
+
+        searchInput.addEventListener('input', (e) => {
+            const searchTerm = e.target.value.toLowerCase().trim();
+            
+            if (searchTerm.length === 0) {
+                resultsDiv.classList.add('hidden');
+                return;
+            }
+            
+            // Filter swimmers
+            const filtered = allSwimmers.filter(swimmer => {
+                const name = swimmer.name.toLowerCase();
+                const team = swimmer.team ? swimmer.team.name.toLowerCase() : '';
+                return name.includes(searchTerm) || team.includes(searchTerm);
+            });
+            
+            // Display results
+            if (filtered.length === 0) {
+                resultsDiv.innerHTML = '<div class="p-3 text-gray-500">No swimmers found</div>';
+                resultsDiv.classList.remove('hidden');
+            } else {
+                let html = '';
+                filtered.forEach(swimmer => {
+                    const teamName = swimmer.team ? swimmer.team.name : 'No Team';
+                    const displayName = formatName(swimmer.name);
+                    html += `
+                        <div 
+                            class="p-4 hover:bg-blue-50 cursor-pointer border-b last:border-b-0"
+                            onclick="goToSwimmer(${swimmer.id})"
+                        >
+                            <div class="font-semibold text-lg">${displayName}</div>
+                            <div class="text-sm text-gray-600">${teamName}</div>
+                        </div>
+                    `;
+                });
+                resultsDiv.innerHTML = html;
+                resultsDiv.classList.remove('hidden');
+            }
+        });
+
+        // Navigate to swimmer profile
+        function goToSwimmer(swimmerId) {
+            // Redirect to index.html with swimmer ID in URL
+            window.location.href = `index.html?swimmer=${swimmerId}`;
+        }
+
+        // Close results when clicking outside
+        document.addEventListener('click', (e) => {
+            if (!searchInput.contains(e.target) && !resultsDiv.contains(e.target)) {
+                resultsDiv.classList.add('hidden');
+            }
+        });
+
+        // Initialize
+        loadSwimmers();
+    </script>
+</body>
+</html>

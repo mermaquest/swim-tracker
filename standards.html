@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swimming Time Standards - Swim Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-blue-100 min-h-screen">
+    <div class="container mx-auto p-6">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <div class="flex items-center justify-center gap-4 mb-4">
+                <a href="home.html" class="text-blue-600 hover:text-blue-800 transition">← Back to Home</a>
+                <h1 class="text-5xl font-bold text-blue-600">🏊 Time Standards</h1>
+            </div>
+            <p class="text-xl text-gray-600">View qualifying times for different meets and age groups</p>
+        </div>
+
+        <!-- Filter Controls -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-8">
+            <div class="grid md:grid-cols-3 gap-4">
+                <!-- Age Input -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Your Age</label>
+                    <input 
+                        type="number" 
+                        id="ageInput" 
+                        placeholder="Enter your age (e.g., 13)"
+                        min="8" 
+                        max="25"
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <p class="text-xs text-gray-500 mt-1">Shows standards for your age group + Open</p>
+                </div>
+
+                <!-- Gender Filter -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Gender</label>
+                    <select id="genderFilter" class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">All Genders</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                    </select>
+                </div>
+
+                <!-- Course Filter -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Course</label>
+                    <select id="courseFilter" class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">All Courses</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Search Box -->
+            <div class="mt-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Search Events</label>
+                <input 
+                    type="text" 
+                    id="eventSearch" 
+                    placeholder="Type event name (e.g., '50 Free', 'Butterfly', '200')..."
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+            </div>
+
+            <!-- Filter Summary -->
+            <div id="filterSummary" class="mt-4 text-sm text-gray-600"></div>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loadingState" class="text-center py-8">
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
+            <p class="mt-4 text-gray-600">Loading time standards...</p>
+        </div>
+
+        <!-- Results Table -->
+        <div id="resultsContainer" class="bg-white rounded-lg shadow-lg overflow-hidden hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-full">
+                    <thead class="bg-blue-600 text-white">
+                        <tr>
+                            <th class="px-4 py-3 text-left font-semibold">Event</th>
+                            <th class="px-4 py-3 text-left font-semibold">Course</th>
+                            <th class="px-4 py-3 text-left font-semibold">Gender</th>
+                            <th class="px-4 py-3 text-left font-semibold">Standard</th>
+                            <th class="px-4 py-3 text-left font-semibold">Time</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resultsTable">
+                        <!-- Results will be populated here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- No Results Message -->
+        <div id="noResultsMessage" class="text-center py-12 hidden">
+            <div class="text-gray-400 text-6xl mb-4">🔍</div>
+            <h3 class="text-xl font-semibold text-gray-600 mb-2">No Standards Found</h3>
+            <p class="text-gray-500">Try adjusting your filters or search terms.</p>
+        </div>
+
+        <!-- Footer -->
+        <div class="text-center mt-8 text-gray-500">
+            <p>Time standards data from USA Swimming and Pacific Swimming</p>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000';
+        let allStandards = [];
+        let filteredStandards = [];
+        let metadata = {};
+
+        // Initialize page
+        async function initializePage() {
+            try {
+                await loadMetadata();
+                await loadStandards();
+                setupEventHandlers();
+            } catch (error) {
+                console.error('Error initializing page:', error);
+                document.getElementById('loadingState').innerHTML = `
+                    <div class="text-red-600">
+                        <p class="text-xl font-semibold">Error Loading Data</p>
+                        <p class="text-sm mt-2">Make sure your API server is running at ${API_BASE}</p>
+                    </div>
+                `;
+            }
+        }
+
+        // Load filter metadata
+        async function loadMetadata() {
+            const response = await fetch(`${API_BASE}/standards-metadata`);
+            metadata = await response.json();
+            
+            // Only populate course filter now
+            populateSelect('courseFilter', metadata.courses);
+        }
+
+        // Load all standards
+        async function loadStandards() {
+            const response = await fetch(`${API_BASE}/time-standards`);
+            allStandards = await response.json();
+            filteredStandards = [...allStandards];
+            
+            // Hide loading, show results
+            document.getElementById('loadingState').classList.add('hidden');
+            displayResults();
+        }
+
+        // Populate select element
+        function populateSelect(selectId, options) {
+            const select = document.getElementById(selectId);
+            options.forEach(option => {
+                const optionElement = document.createElement('option');
+                optionElement.value = option;
+                optionElement.textContent = option;
+                select.appendChild(optionElement);
+            });
+        }
+
+        // Setup event handlers
+        function setupEventHandlers() {
+            ['genderFilter', 'courseFilter'].forEach(filterId => {
+                document.getElementById(filterId).addEventListener('change', applyFilters);
+            });
+            
+            document.getElementById('ageInput').addEventListener('input', applyFilters);
+            document.getElementById('eventSearch').addEventListener('input', applyFilters);
+        }
+
+        // Get age groups for a given age
+        function getAgeGroupsForAge(age) {
+            if (!age) return [];
+            
+            const ageNum = parseInt(age);
+            const ageGroups = [];
+            
+            // Add specific age group for motivational standards
+            if (ageNum <= 10) ageGroups.push("10&U");
+            else if (ageNum <= 12) ageGroups.push("11-12");
+            else if (ageNum <= 14) ageGroups.push("13-14");
+            else if (ageNum <= 16) ageGroups.push("15-16");
+            else if (ageNum <= 18) ageGroups.push("17-18");
+            else ageGroups.push("Senior");
+            
+            // Add specific age for AGC standards
+            if (ageNum <= 10) ageGroups.push("10&U"); // AGC also uses 10&U
+            else if (ageNum >= 11 && ageNum <= 14) ageGroups.push(ageNum.toString()); // AGC uses 11, 12, 13, 14
+            
+            // Always add Open for age 13+
+            if (ageNum >= 13) {
+                ageGroups.push("Open");
+            }
+            
+            // Remove duplicates
+            return [...new Set(ageGroups)];
+        }
+
+        // Apply all filters
+        function applyFilters() {
+            const age = document.getElementById('ageInput').value;
+            const gender = document.getElementById('genderFilter').value;
+            const course = document.getElementById('courseFilter').value;
+            const searchTerm = document.getElementById('eventSearch').value.toLowerCase();
+
+            // Get applicable age groups
+            const applicableAgeGroups = getAgeGroupsForAge(age);
+
+            filteredStandards = allStandards.filter(standard => {
+                // Apply age filter
+                if (age && !applicableAgeGroups.includes(standard.age_group)) return false;
+                
+                // Apply other filters
+                if (gender && standard.gender !== gender) return false;
+                if (course && standard.event.course !== course) return false;
+
+                // Apply search filter
+                if (searchTerm) {
+                    const eventName = standard.event.name.toLowerCase();
+                    const strokeName = standard.event.stroke.toLowerCase();
+                    const distance = standard.event.distance.toString();
+                    
+                    if (!eventName.includes(searchTerm) && 
+                        !strokeName.includes(searchTerm) && 
+                        !distance.includes(searchTerm)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            });
+
+            displayResults();
+            updateFilterSummary();
+        }
+
+        // Display filtered results
+        function displayResults() {
+            const tableBody = document.getElementById('resultsTable');
+            const resultsContainer = document.getElementById('resultsContainer');
+            const noResultsMessage = document.getElementById('noResultsMessage');
+
+            if (filteredStandards.length === 0) {
+                resultsContainer.classList.add('hidden');
+                noResultsMessage.classList.remove('hidden');
+                return;
+            }
+
+            noResultsMessage.classList.add('hidden');
+            resultsContainer.classList.remove('hidden');
+
+            // Sort standards by event order, then by standard hierarchy
+            const sortedStandards = [...filteredStandards].sort((a, b) => {
+                if (a.event.event_order !== b.event.event_order) {
+                    return (a.event.event_order || 999) - (b.event.event_order || 999);
+                }
+                return getStandardOrder(a.standard_name) - getStandardOrder(b.standard_name);
+            });
+
+            // Generate table rows
+            let html = '';
+            sortedStandards.forEach((standard, index) => {
+                const rowClass = index % 2 === 0 ? 'bg-gray-50' : 'bg-white';
+                const timeClass = standard.is_tba ? 'text-gray-500 italic' : '';
+                
+                html += `
+                    <tr class="${rowClass} hover:bg-blue-50 transition">
+                        <td class="px-4 py-3 font-medium">${standard.event.name}</td>
+                        <td class="px-4 py-3">
+                            <span class="px-2 py-1 rounded text-xs font-semibold ${getCourseColor(standard.event.course)}">
+                                ${standard.event.course}
+                            </span>
+                        </td>
+                        <td class="px-4 py-3">
+                            <span class="px-2 py-1 rounded text-xs font-semibold ${getGenderColor(standard.gender)}">
+                                ${standard.gender}
+                            </span>
+                        </td>
+                        <td class="px-4 py-3">
+                            <span class="px-2 py-1 rounded text-xs font-semibold ${getStandardColor(standard.standard_name)}">
+                                ${standard.standard_name}
+                            </span>
+                        </td>
+                        <td class="px-4 py-3 font-mono ${timeClass}">
+                            ${standard.formatted_time}
+                        </td>
+                    </tr>
+                `;
+            });
+
+            tableBody.innerHTML = html;
+        }
+
+        // Update filter summary
+        function updateFilterSummary() {
+            const filters = [];
+            
+            const age = document.getElementById('ageInput').value;
+            const gender = document.getElementById('genderFilter').value;
+            const course = document.getElementById('courseFilter').value;
+            const searchTerm = document.getElementById('eventSearch').value;
+
+            if (age) {
+                const ageGroups = getAgeGroupsForAge(age);
+                filters.push(`Age ${age} (${ageGroups.join(', ')})`);
+            }
+            if (gender) filters.push(`Gender: ${gender}`);
+            if (course) filters.push(`Course: ${course}`);
+            if (searchTerm) filters.push(`Search: "${searchTerm}"`);
+
+            const summary = filters.length > 0 
+                ? `Active filters: ${filters.join(' • ')} • Showing ${filteredStandards.length} of ${allStandards.length} standards`
+                : `Showing all ${allStandards.length} standards`;
+
+            document.getElementById('filterSummary').textContent = summary;
+        }
+
+        // Color helpers
+        function getCourseColor(course) {
+            const colors = {
+                'SCY': 'bg-blue-100 text-blue-800',
+                'LCM': 'bg-green-100 text-green-800',
+                'SCM': 'bg-purple-100 text-purple-800'
+            };
+            return colors[course] || 'bg-gray-100 text-gray-800';
+        }
+
+        function getGenderColor(gender) {
+            return gender === 'Male' 
+                ? 'bg-blue-100 text-blue-800' 
+                : 'bg-pink-100 text-pink-800';
+        }
+
+        function getStandardTypeColor(type) {
+            const colors = {
+                'Motivational': 'bg-yellow-100 text-yellow-800',
+                'AGC': 'bg-green-100 text-green-800',
+                'Far Western': 'bg-purple-100 text-purple-800',
+                'Senior': 'bg-red-100 text-red-800'
+            };
+            return colors[type] || 'bg-gray-100 text-gray-800';
+        }
+
+        function getStandardColor(standard) {
+            const colors = {
+                'AAAA': 'bg-yellow-100 text-yellow-800',
+                'AAA': 'bg-orange-100 text-orange-800',
+                'AA': 'bg-red-100 text-red-800',
+                'A': 'bg-purple-100 text-purple-800',
+                'BB': 'bg-blue-100 text-blue-800',
+                'B': 'bg-green-100 text-green-800',
+                'AGC': 'bg-indigo-100 text-indigo-800'
+            };
+            return colors[standard] || 'bg-gray-100 text-gray-800';
+        }
+
+        function getStandardOrder(standardName) {
+            const order = {
+                'AAAA': 1, 'AAA': 2, 'AA': 3, 'A': 4, 'BB': 5, 'B': 6,
+                'AGC': 10,
+                'Far Westerns': 20, 'Far Westerns Bonus': 21,
+                'Olympic trials (2024 LCM)': 30, 'Nationals': 31, 'U.S. Open': 32,
+                'Summer Juniors': 33, 'Winter Juniors': 34, 'Futures': 35,
+                'Sectionals': 36, 'Western Zone Senior Meet': 37, 'Senior Open': 38, 'Senior 2': 39
+            };
+            return order[standardName] || 999;
+        }
+
+        // Initialize when page loads
+        document.addEventListener('DOMContentLoaded', initializePage);
+    </script>
+</body>
+</html>

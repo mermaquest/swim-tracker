@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swim Website</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+</head>
+<body class="bg-gray-100">
+    <div class="container mx-auto p-4">
+        <div class="flex items-center justify-between mb-6">
+        <div class="flex items-center space-x-4">
+            <a href="home.html" class="text-blue-600 hover:text-blue-800 text-sm">← Home</a>
+            <h1 class="text-3xl font-bold text-blue-600">Swimmer Profiles</h1>
+        </div>
+    </div>
+
+
+        <!-- Swimmer Selection with search-->
+        <div class="bg-white p-4 rounded-lg shadow mb-6">
+            <label for="swimmerSearch" class="block text-sm font-medium mb-2">Search Swimmer:</label>
+            <input 
+                type="text" 
+                id="swimmerSearch" 
+                placeholder="Type to search by name or team..."
+                class="border border-gray-300 rounded p-2 w-full mb-2"
+            />
+            <div id="swimmerResults" class="max-h-60 overflow-y-auto border border-gray-200 rounded hidden">
+                <!-- Search results will appear here -->
+            </div>
+            <div id="selectedSwimmer" class="mt-2 text-sm text-gray-600 hidden">
+                Selected: <span id="selectedSwimmerName" class="font-semibold"></span>
+            </div>
+        </div>
+        
+        <!-- Swimmer Info Section -->
+        <div class="bg-white p-6 rounded-lg shadow mb-6">
+            <h2 class="text-xl font-semibold mb-4">Swimmer Profile</h2>
+            <div id="swimmer-info">Select a swimmer to view profile...</div>
+        </div>
+            
+        <!-- Cuts Analysis Section -->
+        <div class="bg-white p-6 rounded-lg shadow mb-6">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-semibold">Standards/Qualifying Times</h2>
+                <div class="flex items-center space-x-4">
+                    <!-- Age Adjustment Controls -->
+                    <div class="flex items-center space-x-2">
+                        <label class="text-sm font-medium text-gray-700">Viewing Standards for Age:</label>
+                        <button id="age-minus" class="w-8 h-8 bg-blue-100 hover:bg-blue-200 rounded-full flex items-center justify-center text-blue-600 font-bold">-</button>
+                        <span id="current-age" class="w-8 text-center text-sm font-semibold">--</span>
+                        <button id="age-plus" class="w-8 h-8 bg-blue-100 hover:bg-blue-200 rounded-full flex items-center justify-center text-blue-600 font-bold">+</button>
+                        <button id="reset-age-btn" class="px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 rounded">Reset</button>
+                    </div>
+                    
+                    <!-- Standards Selector -->
+                    <div class="w-48">
+                        <select id="standards-select" class="border border-gray-300 rounded p-2 w-full text-sm">
+                            <option value="Motivational" selected>Motivational (AAAA-B)</option>
+                            <option value="AGC">AGC Standards</option>
+                            <option value="Far Western">Far Western</option>
+                            <option value="Senior">Senior Standards</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div id="cuts-container">Select a swimmer to view cuts analysis...</div>
+        </div>
+        
+        <!-- Best Times Section with Nested Times and Charts -->   
+        <div class="bg-white p-6 rounded-lg shadow">
+            <h2 class="text-xl font-semibold mb-4">Best Times</h2>
+            <div id="times-container">Select a swimmer to view best times...</div>
+        </div>
+    </div>
+                
+    <script>
+        let allSwimmers = [];
+        let currentSwimmer = null;
+        let adjustedAge = null;
+        let progressionCharts = {};
+        function formatName(name) {
+            if (name.includes(',')) {
+                const parts = name.split(',').map(part => part.trim());
+                return `${parts[1]} ${parts[0]}`;
+            }
+            return name;
+        }
+
+        function calculateAge(birthDate) {
+            const birth = new Date(birthDate);
+            const today = new Date();
+            let age = today.getFullYear() - birth.getFullYear();
+            const monthDiff = today.getMonth() - birth.getMonth();
+            if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
+                age--;
+            }
+            return age;
+        }
+
+        function updateAgeDisplay() {
+            if (!currentSwimmer) {
+                document.getElementById('current-age').textContent = '--';
+                return;
+            }
+            
+            const displayAge = adjustedAge !== null ? adjustedAge : calculateAge(currentSwimmer.birth_date);
+            document.getElementById('current-age').textContent = displayAge;
+        }
+
+        function formatTime(seconds) {
+            const minutes = Math.floor(seconds / 60);
+            const secs = (seconds % 60).toFixed(2);
+            return minutes > 0 ? `${minutes}:${secs.padStart(5, '0')}` : secs;
+        }
+                    
+        async function loadSwimmers() {
+            try {
+                const response = await fetch('http://localhost:8000/swimmers');
+                allSwimmers = await response.json();
+                
+                console.log(`Loaded ${allSwimmers.length} swimmers`);
+                
+                // Set up search functionality
+                setupSwimmerSearch();
+
+                // Check if swimmer ID is in URL
+                const urlParams = new URLSearchParams(window.location.search);
+                const swimmerId = urlParams.get('swimmer');
+                if (swimmerId) {
+                    loadSwimmerData(parseInt(swimmerId));
+                }
+                
+            } catch (error) {
+                console.error('Error loading swimmers:', error);
+            }
+        }
+        function setupSwimmerSearch() {
+            const searchInput = document.getElementById('swimmerSearch');
+            const resultsDiv = document.getElementById('swimmerResults');
+            
+            searchInput.addEventListener('input', (e) => {
+                const searchTerm = e.target.value.toLowerCase().trim();
+                
+                if (searchTerm.length === 0) {
+                    resultsDiv.classList.add('hidden');
+                    return;
+                }
+                
+                // Filter swimmers
+                const filtered = allSwimmers.filter(swimmer => {
+                    const name = swimmer.name.toLowerCase();
+                    const team = swimmer.team ? swimmer.team.name.toLowerCase() : '';
+                    return name.includes(searchTerm) || team.includes(searchTerm);
+                });
+                // Display results
+                if (filtered.length === 0) {
+                    resultsDiv.innerHTML = '<div class="p-3 text-gray-500">No swimmers found</div>';
+                    resultsDiv.classList.remove('hidden');
+                } else {
+                    let html = '';
+                    filtered.forEach(swimmer => {
+                        const teamName = swimmer.team ? swimmer.team.name : 'No Team';
+                        const displayName = formatName(swimmer.name);
+                        html += `
+                            <div 
+                                class="p-3 hover:bg-blue-50 cursor-pointer border-b last:border-b-0"
+                                onclick="selectSwimmer(${swimmer.id}, '${displayName.replace(/'/g, "\\'")}', '${teamName.replace(/'/g, "\\'")}')"
+                            >
+                                <div class="font-semibold">${displayName}</div>
+                                <div class="text-sm text-gray-600">${teamName}</div>
+                            </div>
+                        `;
+                    });
+                    resultsDiv.innerHTML = html;
+                    resultsDiv.classList.remove('hidden');
+                }
+            });
+            document.addEventListener('click', (e) => {
+                if (!searchInput.contains(e.target) && !resultsDiv.contains(e.target)) {
+                resultsDiv.classList.add('hidden');
+                }
+            });
+        }
+        function selectSwimmer(swimmerId, name, team) {
+            // Hide results
+            document.getElementById('swimmerResults').classList.add('hidden');
+            
+            // Show selected swimmer
+            document.getElementById('selectedSwimmerName').textContent = `${name} (${team})`;
+            document.getElementById('selectedSwimmer').classList.remove('hidden');
+            
+            // Clear search
+            document.getElementById('swimmerSearch').value = '';
+            
+            // Load swimmer data
+            currentSwimmer = allSwimmers.find(s => s.id === swimmerId);
+            adjustedAge = null;
+            updateAgeDisplay();
+            loadSwimmerData(swimmerId);
+        }
+
+
+        function getRelevantCuts(cuts) {
+            const relevant = [];
+            
+            let bestMadeCut = null;
+            for (let i = 0; i < cuts.length; i++) {
+                if (cuts[i].faster) {
+                    bestMadeCut = cuts[i];
+                    break;
+                }
+            }
+            
+            let closestCut = null;
+            let smallestDifference = Infinity;
+            
+            for (let i = 0; i < cuts.length; i++) {
+                const cut = cuts[i];
+                if (!cut.faster && !cut.is_tba && cut.difference_seconds > 0) {
+                    if (cut.difference_seconds < smallestDifference) {
+                        smallestDifference = cut.difference_seconds;
+                        closestCut = cut;
+                    }
+                }
+            }
+            
+            if (bestMadeCut) {
+                relevant.push(bestMadeCut);
+            }
+            
+            if (closestCut) {
+                relevant.push(closestCut);
+            }
+            
+            if (relevant.length === 0 && cuts.length > 0) {
+                for (let i = cuts.length - 1; i >= 0; i--) {
+                    if (!cuts[i].is_tba) {
+                        relevant.push(cuts[i]);
+                        break;
+                    }
+                }
+            }
+            
+            return relevant;
+        }
+
+        function toggleExpandCuts(eventIndex) {
+            const expandedDiv = document.getElementById('expanded-cuts-' + eventIndex);
+            const expandText = document.getElementById('expand-text-' + eventIndex);
+            
+            if (expandedDiv.classList.contains('hidden')) {
+                expandedDiv.classList.remove('hidden');
+                expandText.innerHTML = expandText.innerHTML.replace('Show', 'Hide').replace('▼', '▲');
+            } else {
+                expandedDiv.classList.add('hidden');
+                expandText.innerHTML = expandText.innerHTML.replace('Hide', 'Show').replace('▲', '▼');
+            }
+        }
+
+
+        async function toggleProgression(eventKey, eventName, course) {
+            const chartDiv = document.getElementById('chart-' + eventKey);
+            const button = document.getElementById('chart-btn-' + eventKey);
+            
+            if (chartDiv.classList.contains('hidden')) {
+                chartDiv.classList.remove('hidden');
+                button.textContent = 'Hide Progression ▲';
+                
+                if (!progressionCharts[eventKey]) {
+                    await loadProgressionChart(eventKey, eventName, course);
+                }
+            } else {
+                chartDiv.classList.add('hidden');
+                button.textContent = 'Show Progression 📊';
+            }
+        }
+
+        function toggleEventTimes(eventKey) {
+            const timesDiv = document.getElementById('times-' + eventKey);
+            const button = document.getElementById('btn-' + eventKey);
+            
+            if (timesDiv.classList.contains('hidden')) {
+                timesDiv.classList.remove('hidden');
+                button.textContent = button.textContent.replace('Show', 'Hide').replace('▼', '▲');
+            } else {
+                timesDiv.classList.add('hidden');
+                button.textContent = button.textContent.replace('Hide', 'Show').replace('▲', '▼');
+            }
+        }
+
+        async function loadProgressionChart(eventKey, eventName, course) {
+            try {
+                const response = await fetch(`http://localhost:8000/progression/${currentSwimmer.id}?event_name=${encodeURIComponent(eventName)}&course=${course}`);
+                const data = await response.json();
+                
+                const fullEventKey = `${eventName} (${course})`;
+                let times = data.progression[fullEventKey];
+                
+                if (!times || times.length === 0) {
+                    document.getElementById('chart-' + eventKey).innerHTML = '<p class="text-gray-500 text-sm">No progression data available</p>';
+                    return;
+                }
+                
+                // Sort by date
+                times.sort((a, b) => new Date(a.date) - new Date(b.date));
+                // Filter out prelims - keep only best time within 2-day windows
+                const filteredTimes = [];
+                for (let i = 0; i < times.length; i++) {
+                    const currentTime = times[i];
+                    const currentDate = new Date(currentTime.date);
+                    
+                    // Look ahead for races within 2 days
+                    let bestInWindow = currentTime;
+                    let j = i + 1;
+                    
+                    while (j < times.length) {
+                        const nextTime = times[j];
+                        const nextDate = new Date(nextTime.date);
+                        const daysDiff = (nextDate - currentDate) / (1000 * 60 * 60 * 24);
+                        
+                        if (daysDiff <= 2) {
+                            // Within 2 days - keep the faster time
+                            if (nextTime.time_seconds < bestInWindow.time_seconds) {
+                                bestInWindow = nextTime;
+                            }
+                            j++;
+                        } else {
+                            break;  // Outside 2-day window
+                        }
+                    }
+                    
+                    // Add the best time from this window
+                    filteredTimes.push(bestInWindow);
+                    
+                    // Skip ahead past all times in this window
+                    i = j - 1;
+                }
+
+                // Use filtered times instead of original
+                times = filteredTimes;
+                
+                const canvas = document.getElementById('canvas-' + eventKey);
+                const ctx = canvas.getContext('2d');
+                
+                const labels = times.map(t => new Date(t.date));
+                
+                const timeData = times.map(t => t.time_seconds);
+                
+                const firstTime = timeData[0];
+                const lastTime = timeData[timeData.length - 1];
+                const isImproving = lastTime < firstTime;
+                
+                progressionCharts[eventKey] = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Time (seconds)',
+                            data: timeData,
+                            borderColor: isImproving ? '#22c55e' : '#3b82f6',
+                            backgroundColor: isImproving ? 'rgba(34, 197, 94, 0.1)' : 'rgba(59, 130, 246, 0.1)',
+                            borderWidth: 3,
+                            fill: true,
+                            tension: 0.1,
+                            pointRadius: 3,
+                            pointHoverRadius: 8,
+                            pointBackgroundColor: isImproving ? '#22c55e' : '#3b82f6',
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: true,
+                        aspectRatio: 1.75,
+                        plugins: {
+                            legend: {
+                                display: false
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    title: (context) => {
+                                        const index = context[0].dataIndex;
+                                        return times[index].meet_name;
+                                    },
+                                    label: (context) => {
+                                        const index = context.dataIndex;
+                                        return [
+                                            `Time: ${times[index].formatted_time}`,
+                                            `Age: ${times[index].age}`,
+                                            `Date: ${new Date(times[index].date).toLocaleDateString()}`
+                                        ];
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                reverse: true,
+                                title: {
+                                    display: true,
+                                    text: 'Time (seconds)'
+                                },
+                                ticks: {
+                                    callback: function(value) {
+                                        return formatTime(value);
+                                    }
+                                }
+                            },
+                            x: {
+                                type: 'time',
+                                time: {
+                                    unit: 'year',  // Changed to year!
+                                    displayFormats: {
+                                        year: 'yyyy'
+                                    },
+                                    tooltipFormat: 'MMM d, yyyy'  // Tooltip still shows full date
+                                },
+                                title: {
+                                    display: true,
+                                    text: 'Date'
+                                }
+                            }
+                        }
+                    }
+                });
+                
+            } catch (error) {
+                console.error('Error loading progression:', error);
+                document.getElementById('chart-' + eventKey).innerHTML = '<p class="text-red-500 text-sm">Error loading chart</p>';
+            }
+        }
+
+        async function loadCutsAnalysis() {
+            if (!currentSwimmer) return;
+
+            try {
+                const standardsType = document.getElementById('standards-select').value || 'Motivational';
+                let cutsUrl = `http://localhost:8000/cuts/${currentSwimmer.id}?standards_type=${standardsType}`;
+                if (adjustedAge !== null) {
+                    cutsUrl += `&age_override=${adjustedAge}`;
+                }
+                
+                const cutsResponse = await fetch(cutsUrl);
+                const cutsData = await cutsResponse.json();
+                    
+                let cutsHTML = '';
+                cutsData.cuts_analysis.forEach(function(eventData, eventIndex) {
+                    cutsHTML += '<div class=" p-3 border border-gray-200">';
+                    cutsHTML += '<p class="mb-2">' + eventData.event + ' (' + eventData.course + ')' + '<class="text-sm text-gray-600 mb-2">: <strong>' + eventData.swimmer_time + '</strong></p>';
+                    
+                    if (eventData.cuts.length === 0) {
+                        cutsHTML += '<p class="text-gray-500">No standards available for this event.</p>';
+                    } else {
+                        const relevantCuts = getRelevantCuts(eventData.cuts);
+                        
+                        cutsHTML += '<div class="grid grid-cols-2 gap-2 mb-2">';
+                        relevantCuts.forEach(function(cut) {
+                            if (cut.is_tba) {
+                                cutsHTML += '<div class="text-sm text-gray-500">';
+                                cutsHTML += '<strong>' + cut.standard + ' (' + cut.standard_time + '):</strong> ';
+                                cutsHTML += 'Not Yet Available';
+                                cutsHTML += '</div>';
+                            } else {
+                                const colorClass = cut.faster ? 'text-green-600' : 'text-red-500';
+                                const symbol = cut.faster ? ' ✓' : '';
+                                cutsHTML += '<div class="text-sm ' + colorClass + '">';
+                                cutsHTML += '<strong>' + cut.standard + ' (' + cut.standard_time + '):</strong> ';
+                                
+                                if (cut.faster) {
+                                    cutsHTML += 'Made by ' + Math.abs(cut.difference_seconds) + 's (' + Math.abs(cut.difference_percent).toFixed(2) + '%)' + symbol;
+                                } else {
+                                    cutsHTML += cut.difference_seconds + 's away (' + cut.difference_percent.toFixed(2) + '%)';
+                                }
+                                cutsHTML += '</div>';
+                            }
+                        });
+                        cutsHTML += '</div>';
+                        
+                        if (eventData.cuts.length > relevantCuts.length) {
+                            const remainingCount = eventData.cuts.length - relevantCuts.length;
+                            cutsHTML += '<button class="text-blue-600 hover:text-blue-800 text-sm font-medium" onclick="toggleExpandCuts(' + eventIndex + ')">';
+                            cutsHTML += '<span id="expand-text-' + eventIndex + '">Show ' + remainingCount + ' more cuts ▼</span>';
+                            cutsHTML += '</button>';
+                            
+                            cutsHTML += '<div id="expanded-cuts-' + eventIndex + '" class="hidden mt-2 grid grid-cols-2 gap-2 border-t pt-2">';
+                            eventData.cuts.forEach(function(cut) {
+                                if (!relevantCuts.includes(cut)) {
+                                    if (cut.is_tba) {
+                                        cutsHTML += '<div class="text-sm text-gray-500">';
+                                        cutsHTML += '<strong>' + cut.standard + ' (' + cut.standard_time + '):</strong> ';
+                                        cutsHTML += 'Not Yet Available';
+                                        cutsHTML += '</div>';
+                                    } else {
+                                        const colorClass = cut.faster ? 'text-green-600' : 'text-red-500';
+                                        const symbol = cut.faster ? ' ✓' : '';
+                                        cutsHTML += '<div class="text-sm ' + colorClass + '">';
+                                        cutsHTML += '<strong>' + cut.standard + ' (' + cut.standard_time + '):</strong> ';
+                                        
+                                        if (cut.faster) {
+                                            cutsHTML += 'Made by ' + Math.abs(cut.difference_seconds) + 's (' + Math.abs(cut.difference_percent).toFixed(2) + '%)' + symbol;
+                                        } else {
+                                            cutsHTML += cut.difference_seconds + 's away (' + cut.difference_percent.toFixed(2) + '%)';
+                                        }
+                                        cutsHTML += '</div>';
+                                    }
+                                }
+                            });
+                            cutsHTML += '</div>';
+                        }
+                    }
+                    
+                    cutsHTML += '</div>';
+                });
+                        
+                document.getElementById('cuts-container').innerHTML = cutsHTML; 
+            } catch (error) {
+                document.getElementById('cuts-container').innerHTML = 'Error loading cuts analysis.';
+                console.error('Error loading cuts:', error);
+            }
+        }
+            
+        async function loadSwimmerData(swimmerId) {
+            if (!swimmerId) {
+                document.getElementById('swimmer-info').innerHTML = 'Select a swimmer to view profile...';
+                document.getElementById('times-container').innerHTML = 'Select a swimmer to view best times...';
+                document.getElementById('cuts-container').innerHTML = 'Select a swimmer to view cuts analysis...';
+                currentSwimmer = null;
+                adjustedAge = null;
+                updateAgeDisplay();
+                return;
+            }
+        
+            try {
+                const response = await fetch('http://localhost:8000/swimmers/' + swimmerId);
+                const swimmer = await response.json();
+                currentSwimmer = swimmer;
+                adjustedAge = null;
+                updateAgeDisplay();
+                
+                // Clear existing charts
+                Object.values(progressionCharts).forEach(chart => chart.destroy());
+                progressionCharts = {};
+                
+                const teamName = swimmer.team ? swimmer.team.name : 'No Team';
+            
+                const displayName = formatName(swimmer.name);
+                document.getElementById('swimmer-info').innerHTML = 
+                    '<div class="grid grid-cols-2 gap-4">' +
+                    '<div><strong>Name:</strong> ' + displayName + '</div>' +
+                    '<div><strong>Team:</strong> ' + teamName + '</div>' +
+                    '<div><strong>Birth Date:</strong> ' + swimmer.birth_date + '</div>' +
+                    '<div><strong>Total Times:</strong> ' + swimmer.times.length + '</div>' +
+                    '</div>';
+
+                loadCutsAnalysis();
+
+                // Group times by event
+                const eventGroups = {};
+                swimmer.times.forEach(function(time) {
+                    const eventKey = time.event.name + '-' + time.event.course;
+                    const eventName = time.event.distance + ' ' + time.event.stroke;
+                    
+                    if (!eventGroups[eventKey]) {
+                        eventGroups[eventKey] = {
+                            eventName: eventName,
+                            eventNameShort: time.event.name,
+                            course: time.event.course,
+                            times: []
+                        };
+                    }
+                    eventGroups[eventKey].times.push(time);
+                });
+
+                // Find best time for each event and sort
+                Object.keys(eventGroups).forEach(key => {
+                    eventGroups[key].times.sort((a, b) => a.time_seconds - b.time_seconds);
+                    eventGroups[key].bestTime = eventGroups[key].times[0];
+                });
+
+                let timesHTML = '';
+                Object.keys(eventGroups).forEach(function(eventKey) {
+                    const group = eventGroups[eventKey];
+                    const best = group.bestTime;
+                    const placement = best.placement ? best.placement + getSuffix(best.placement) : 'N/A';
+                    
+                    timesHTML += '<div class="mb-4 p-4 border-2 border-blue-200 rounded-lg bg-blue-50">';
+                    
+                    // Best Time Header
+                    timesHTML += '<div class="flex items-center justify-between mb-2">';
+                    timesHTML += '<div>';
+                    timesHTML += '<h3 class="font-bold text-lg text-blue-700">' + group.eventName + ' (' + group.course + ')</h3>';
+                    timesHTML += '<p class="text-sm text-gray-700">Best Time: <strong class="text-xl text-blue-900 font-mono">' + best.formatted_time + '</strong></p>';
+                    timesHTML += '<p class="text-xs text-gray-600">' + best.meet_name + ' • ' + best.meet_date + ' • Age ' + best.age_at_meet + ' • ' + placement + '</p>';
+                    timesHTML += '</div>';
+                    
+                    // Buttons
+                    timesHTML += '<div class="flex flex-col gap-2">';
+                    if (group.times.length > 1) {
+                        timesHTML += '<button id="btn-' + eventKey + '" onclick="toggleEventTimes(\'' + eventKey + '\')" class="px-3 py-1 bg-blue-500 hover:bg-blue-600 text-white text-sm rounded">';
+                        timesHTML += 'Show All Times (' + group.times.length + ') ▼';
+                        timesHTML += '</button>';
+                    }
+                    timesHTML += '<button id="chart-btn-' + eventKey + '" onclick="toggleProgression(\'' + eventKey + '\', \'' + group.eventNameShort + '\', \'' + group.course + '\')" class="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded">';
+                    timesHTML += 'Show Progression 📊';
+                    timesHTML += '</button>';
+                    timesHTML += '</div>';
+                    timesHTML += '</div>';
+                    
+                    // Chart Container (hidden by default)
+                    timesHTML += '<div id="chart-' + eventKey + '" class="hidden mt-3 border-t pt-3">';
+                    timesHTML += '<div style="width: 100%; min-height: 300px; max-height: 750px;">';
+                    timesHTML += '<canvas id="canvas-' + eventKey + '"></canvas>';
+                    timesHTML += '</div>';
+                    timesHTML += '<button onclick="toggleProgression(\'' + eventKey + '\', \'' + group.eventNameShort + '\', \'' + group.course + '\')" class="mt-2 px-3 py-1 bg-gray-500 hover:bg-gray-600 text-white text-sm rounded">';
+                    timesHTML += 'Hide Progression ▲';
+                    timesHTML += '</button>';
+                    timesHTML += '</div>';
+                    
+                    // All Times Table (hidden by default)
+                    if (group.times.length > 1) {
+                        timesHTML += '<div id="times-' + eventKey + '" class="hidden mt-3 border-t pt-3">';
+                        timesHTML += '<table class="w-full text-sm">';
+                        timesHTML += '<thead class="bg-white"><tr>';
+                        timesHTML += '<th class="p-2 text-left">Time</th>';
+                        timesHTML += '<th class="p-2 text-left">Meet</th>';
+                        timesHTML += '<th class="p-2 text-left">Date</th>';
+                        timesHTML += '<th class="p-2 text-left">Age</th>';
+                        timesHTML += '<th class="p-2 text-left">Place</th>';
+                        timesHTML += '</tr></thead><tbody>';
+                        
+                        group.times.forEach(function(time, idx) {
+                            const rowClass = idx === 0 ? 'bg-green-50 font-semibold' : 'bg-white';
+                            const timePlace = time.placement ? time.placement + getSuffix(time.placement) : 'N/A';
+                            timesHTML += '<tr class="' + rowClass + '">';
+                            timesHTML += '<td class="p-2 font-mono">' + time.formatted_time + '</td>';
+                            timesHTML += '<td class="p-2">' + time.meet_name + '</td>';
+                            timesHTML += '<td class="p-2">' + time.meet_date + '</td>';
+                            timesHTML += '<td class="p-2">' + time.age_at_meet + '</td>';
+                            timesHTML += '<td class="p-2">' + timePlace + '</td>';
+                            timesHTML += '</tr>';
+                        });
+                        
+                        timesHTML += '</tbody></table>';
+                        timesHTML += '<button onclick="toggleEventTimes(\'' + eventKey + '\')" class="mt-2 px-3 py-1 bg-gray-500 hover:bg-gray-600 text-white text-sm rounded">';
+                        timesHTML += 'Hide All Times ▲';
+                        timesHTML += '</button>';
+                        timesHTML += '</div>';
+                    }
+                    
+                    timesHTML += '</div>';
+                });
+                
+                document.getElementById('times-container').innerHTML = timesHTML || '<p class="text-gray-500">No times recorded yet.</p>';
+                        
+            } catch (error) {
+                document.getElementById('swimmer-info').innerHTML = 'Error loading swimmer data.';
+                document.getElementById('times-container').innerHTML = 'Error loading times.';
+                document.getElementById('cuts-container').innerHTML = 'Error loading cuts analysis.';
+                console.error('Error:', error);
+            }
+        }      
+
+        function getSuffix(place) {
+            if (place === 1) return "st";
+            if (place === 2) return "nd";
+            if (place === 3) return "rd";
+            return "th";
+        }
+
+        // Age adjustment event listeners
+        document.getElementById('age-plus').addEventListener('click', function() {
+            if (!currentSwimmer) return;
+            const currentAge = adjustedAge !== null ? adjustedAge : calculateAge(currentSwimmer.birth_date);
+            adjustedAge = Math.min(currentAge + 1, 25);
+            updateAgeDisplay();
+            loadCutsAnalysis();
+        });
+
+        document.getElementById('age-minus').addEventListener('click', function() {
+            if (!currentSwimmer) return;
+            const currentAge = adjustedAge !== null ? adjustedAge : calculateAge(currentSwimmer.birth_date);
+            adjustedAge = Math.max(currentAge - 1, 8);
+            updateAgeDisplay();
+            loadCutsAnalysis();
+        });
+
+        document.getElementById('reset-age-btn').addEventListener('click', function() {
+            adjustedAge = null;
+            updateAgeDisplay();
+            loadCutsAnalysis();
+        });
+
+        // Event listeners
+        document.getElementById('standards-select').addEventListener('change', loadCutsAnalysis);
+
+        // Load swimmers on page load
+        loadSwimmers();
+        // Force charts to resize when window is resized
+        window.addEventListener('resize', () => {
+            Object.values(progressionCharts).forEach(chart => {
+                if (chart) {
+                    chart.resize();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
